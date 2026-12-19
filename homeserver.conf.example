@@ -1,0 +1,62 @@
+# Copy to homeserver.conf and edit. Anything left commented uses the default shown.
+# This file is sourced by homeserver.sh, so it must be valid shell.
+
+# --- Tailscale ---------------------------------------------------------------
+# Optional auth key (tailscale admin console > Settings > Keys). Without it,
+# `tailscale up` prints a login URL that you open in a browser.
+#TS_AUTHKEY=""
+# Name of this machine on the tailnet (default: the current hostname)
+#TS_NODE_NAME=""
+# Override the detected full name, e.g. myserver.tail1234.ts.net (normally leave unset)
+#TS_HOSTNAME=""
+
+# --- HTTPS certificates ------------------------------------------------------
+# caddy : Caddy gets and renews certificates from tailscaled automatically (recommended)
+# files : `tailscale cert` writes files to /etc/ssl/tailscale and a weekly timer renews them
+#CERT_MODE="caddy"
+
+# --- General -----------------------------------------------------------------
+#HS_TZ="Australia/Sydney"          # default: the host's timezone
+#BOOT_START=1                      # 1 = start pods at boot via systemd (Quadlet); 0 = plain podman kube play
+
+# --- Seafile -----------------------------------------------------------------
+SEAFILE_ADMIN_EMAIL="admin@example.com"     # CHANGE THIS
+#SEAFILE_IMAGE="docker.io/seafileltd/seafile-mc:11.0-latest"
+#MARIADB_IMAGE="docker.io/library/mariadb:11.4"
+
+# --- Other images ------------------------------------------------------------
+#BAIKAL_IMAGE="docker.io/ckulka/baikal:nginx"
+#JELLYFIN_IMAGE="docker.io/jellyfin/jellyfin:latest"
+
+# --- Ports -------------------------------------------------------------------
+# Recommended defaults are shown. See README: "Ports: what to update" before changing any.
+# Backend ports are bound to 127.0.0.1 only; Caddy is the only public entry point.
+#SEAFILE_PORT=8082                 # Seafile backend
+#BAIKAL_PORT=8081                  # Baikal backend
+#JELLYFIN_PORT=8096                # Jellyfin backend (Jellyfin's own default)
+# Public ports served by Caddy on the tailnet:
+#HTTP_PORT=80                      # redirects to HTTPS
+#HTTPS_PORT=443                    # Seafile + Jellyfin. Not 443? URLs then need :PORT
+#BAIKAL_HTTPS_PORT=8444            # Baikal
+
+# --- Where things live -------------------------------------------------------
+#HS_DIR="/etc/homeserver"          # generated YAMLs, secrets, state (root only)
+#DATA_DIR="/srv/homeserver"        # all service data
+#MEDIA_MOVIES="/srv/media/movies"
+#MEDIA_SHOWS="/srv/media/shows"
+# Per-service overrides (e.g. to reuse existing data folders):
+#SEAFILE_MARIADB_DIR="$DATA_DIR/seafile/mariadb"
+#SEAFILE_SHARED_DIR="$DATA_DIR/seafile/shared"
+#BAIKAL_CONFIG_DIR="$DATA_DIR/baikal/config"
+#BAIKAL_DATA_DIR="$DATA_DIR/baikal/data"
+#JELLYFIN_CONFIG_DIR="$DATA_DIR/jellyfin/config"
+#JELLYFIN_CACHE_DIR="$DATA_DIR/jellyfin/cache"
+
+# --- Disk space guard --------------------------------------------------------
+# The install refuses to start if a partition holding these folders is too small.
+# Set them to what you actually plan to store. Folders on one partition add up.
+#MIN_FREE_GB_IMAGES=10             # container images (/var/lib/containers)
+#MIN_FREE_GB_SEAFILE=20            # Seafile library data
+#MIN_FREE_GB_JELLYFIN=5            # for EACH of Jellyfin's config and cache folders
+#MIN_FREE_GB_MEDIA=50              # for EACH of the movies and shows folders
+#SKIP_SPACE_CHECK=0                # 1 = skip the check
