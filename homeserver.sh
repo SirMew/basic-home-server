@@ -2,7 +2,7 @@
 # homeserver.sh: set up a Debian 13 home server with
 #   Tailscale + Caddy (on the host) and Baikal, Jellyfin, Seafile (Podman pods from YAML).
 #
-# Usage: sudo ./homeserver.sh [install|prereqs|check-space|tailscale|pods|seahub|jellyfin|caddy|update|ssh-harden|uninstall|help]
+# Usage: sudo ./homeserver.sh [install|prereqs|check-space|tailscale|pods|seahub|caddy|update|uninstall|help]
 #
 # Pods are ROOTFUL: they run under root's Podman, so every podman command needs sudo.
 set -euo pipefail
@@ -332,7 +332,6 @@ pods() {
   log "Starting pods (first start pulls images and can take several minutes)"
   start_all_pods
   seahub_settings
-  jellyfin_baseurl
 }
 
 # --------------------------------------------------- seahub_settings update --
@@ -570,6 +569,9 @@ uninstall() {
   info "To delete all data as well:  sudo rm -rf $DATA_DIR $HS_DIR   (this cannot be undone)"
 }
 
+summary() {
+  cat <<SUM
+
 ================================================================================
  Install finished. Open these from any device on your tailnet:
 
@@ -581,6 +583,9 @@ uninstall() {
  Seafile admin:  ${SEAFILE_ADMIN_EMAIL}
  Passwords:      ${SECRETS_FILE}   (root only)
  Media folders:  ${MEDIA_MOVIES}  and  ${MEDIA_SHOWS}  (appear in Jellyfin as /movies and /shows)
+
+ Jellyfin:       set its Base URL to /jellyfin by hand, or /jellyfin/ returns 404.
+                 Open http://127.0.0.1:${JELLYFIN_PORT} on this machine (README section 5).
 
  To check that everything works, run the commands in the README section
  "Checking that it works" yourself, in your own terminal.
@@ -610,7 +615,6 @@ Usage: sudo ./homeserver.sh <command>
   seahub       Re-apply the hostname in Seafile's seahub_settings.py (use after a rename)
   caddy        (Re)write the Caddyfile and reload Caddy
   update       Pull newer images and restart the pods
-  ssh-harden   Disable SSH password login (requires a working key first)
   uninstall    Remove pods and units (keeps your data)
 
 Config: ${CONF}  (see homeserver.conf.example)

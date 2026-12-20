@@ -25,14 +25,15 @@ One script that sets up a home server where:
 9. [Managing the pods by hand (rootful)](#9-managing-the-pods-by-hand-rootful)
 10. [Disk space and partitions](#10-disk-space-and-partitions)
 11. [SSH: keys only](#11-ssh-keys-only)
-12. [Firewall (ufw)](#12-firewall-ufw)
-13. [Tailscale access policy](#13-tailscale-access-policy)
-14. [Certificates](#14-certificates)
-15. [Renaming the tailnet or machine](#15-renaming-the-tailnet-or-machine)
-16. [Updating, backups and moving data](#16-updating-backups-and-moving-data)
-17. [Checking that it works, and troubleshooting](#17-checking-that-it-works-and-troubleshooting)
-18. [Security notes](#18-security-notes)
-19. [Limitations and what was tested](#19-limitations-and-what-was-tested)
+12. [SSH key hardening](#12-ssh-key-hardening)
+13. [Firewall (ufw)](#13-firewall-ufw)
+14. [Tailscale access policy](#14-tailscale-access-policy)
+15. [Certificates](#15-certificates)
+16. [Renaming the tailnet or machine](#16-renaming-the-tailnet-or-machine)
+17. [Updating, backups and moving data](#17-updating-backups-and-moving-data)
+18. [Checking that it works, and troubleshooting](#18-checking-that-it-works-and-troubleshooting)
+19. [Security notes](#19-security-notes)
+20. [Limitations](#20-limitations)
 
 ---
 
@@ -60,7 +61,7 @@ Design choices worth knowing:
 - **Rootful pods.** The pods run under **root's** Podman (the script runs as root and installs systemd units for them). That means every `podman` command needs `sudo`. A plain `podman ps` as your own user shows nothing, because your user has a separate, empty Podman. See [section 9](#9-managing-the-pods-by-hand-rootful).
 - **The pods only listen on `127.0.0.1`.** Nothing is exposed except through Caddy.
 - **Seafile owns the root path**, so Baikal gets its **own HTTPS port (8444)** on the same hostname, and Jellyfin lives under `/jellyfin`. This avoids the root-path conflict between Seafile and Baikal. Baikal's admin UI and `dav.php` use root-relative links and break under a subpath.
-- **The script sets Jellyfin's "Base URL" to `/jellyfin`** after its first start. Without that, Jellyfin does not work under a subpath.
+- **Jellyfin's "Base URL" must be set to `/jellyfin` by hand**, once, in its dashboard ([section 5](#5-first-run-setup-of-each-service)). Without that, Jellyfin does not work under a subpath, and `https://<host>/jellyfin/` returns 404.
 - **Pods start at boot** through systemd (Podman Quadlet), and each unit waits for the disks holding its data to be mounted.
 
 ---
@@ -82,9 +83,9 @@ You need a tailnet before running the script. These are the official pages:
 | Install Tailscale on Linux (the script does this for you, this is the reference) | <https://tailscale.com/docs/install/linux> |
 | Enabling HTTPS certificates for your tailnet | <https://tailscale.com/docs/how-to/set-up-https-certificates> |
 | Using Caddy with Tailscale certificates (what `CERT_MODE=caddy` relies on) | <https://tailscale.com/docs/integrations/web-servers/caddy/caddy-certificates> |
-| Admin console: Machines | <https://login.tailscale.com/admin/machines> |
-| Admin console: DNS (MagicDNS and HTTPS) | <https://login.tailscale.com/admin/dns> |
-| Admin console: Keys (auth keys, optional) | <https://login.tailscale.com/admin/settings/keys> |
+| Admin console: Machines | <https://console.tailscale.com/admin/machines> |
+| Admin console: DNS (MagicDNS and HTTPS) | <https://console.tailscale.com/admin/dns> |
+| Admin console: Keys (auth keys, optional) | <https://console.tailscale.com/admin/settings/keys> |
 
 **Two things you must do by hand in the admin console** (the script cannot do them):
 
@@ -125,14 +126,14 @@ What `install` does, in order:
 | `prereqs` | Runs the disk space check, then installs `podman`, `caddy`, `vim`, `curl`, `jq`, `gettext-base`, `openssl`, `python3` |
 | `tailscale` | Installs Tailscale (official installer), joins your tailnet, and reads this machine's `*.ts.net` name |
 | secrets | Generates random MariaDB and Seafile admin passwords into `/etc/homeserver/secrets.env` (root only). Existing files are never overwritten |
-| `pods` | Creates data folders, renders the three pod YAMLs, starts them, then **updates `seahub_settings.py`** and **sets Jellyfin's Base URL** |
+| `pods` | Creates data folders, renders the three pod YAMLs, starts them, then **updates `seahub_settings.py`** |
 | `caddy` | Writes `/etc/caddy/Caddyfile`, validates it, and reloads Caddy (the old one is backed up) |
 
 The first run takes a while: it pulls several images, and Seafile's first start initialises its database. The script waits for Seafile (up to 10 minutes) before touching its settings. **It is safe to re-run.**
 
 If `tailscale up` prints a login URL, open it in a browser on any device and approve the machine.
 
-When it finishes, follow [section 17](#17-checking-that-it-works-and-troubleshooting) to check each service yourself. The script does not run diagnostics for you.
+When it finishes, follow [section 18](#18-checking-that-it-works-and-troubleshooting) to check each service yourself. The script does not run diagnostics for you.
 
 Ensure that you restart the server so that tailscale and caddy services run up properly.
 
@@ -177,7 +178,7 @@ Files and folders created:
 
 **Seafile.** Log in at `https://<host>/` with the admin email from `homeserver.conf` and the `SEAFILE_ADMIN_PASSWORD` from `/etc/homeserver/secrets.env` (read it with `sudo vim /etc/homeserver/secrets.env`). Change the password after logging in.
 
-**Jellyfin.** Open `http://127.0.0.1:<PORT>` (by default`http://127.0.0.1:8096`) and complete the setup wizard. When adding libraries, use the paths **`/movies`** and **`/shows`** (they map to `/srv/media/movies` and `/srv/media/shows` on the host). Once logged in, go to Dashboard and then select Networking under Advanced. Set **Base URL** to `/jellyfin`.  Use `sudo podman restart jellyfin-prod-jellyfin` to restart the pod and then attempt logging in at `https://<host>/jellyfin/`
+**Jellyfin.** Open `http://127.0.0.1:<PORT>` (by default `http://127.0.0.1:8096`) and complete the setup wizard. This only works in a browser on the server itself. From another machine, first run `ssh -L 8096:127.0.0.1:8096 youruser@<server-address>` (use your own port if you changed `JELLYFIN_PORT`) and then open `http://localhost:8096`. When adding libraries, use the paths **`/movies`** and **`/shows`** (they map to `/srv/media/movies` and `/srv/media/shows` on the host). Once logged in, go to Dashboard and then select Networking under Advanced. Set **Base URL** to `/jellyfin`.  Use `sudo podman restart jellyfin-prod-jellyfin` to restart the pod and then attempt logging in at `https://<host>/jellyfin/`
 
 **Baikal.** Open `https://<host>:8444/admin/`, run the setup wizard (choose an admin password and SQLite for the simplest setup), then create a user and a calendar or address book. Point CalDAV/CardDAV clients at `https://<host>:8444/dav.php`.
 
@@ -196,7 +197,7 @@ Edit `homeserver.conf` (copy it from `homeserver.conf.example`) with `vim`. It i
 | `CERT_MODE` | `caddy` | `caddy` = Caddy fetches and renews certs itself; `files` = `tailscale cert` files plus a weekly renewal timer |
 | `HS_TZ` | host timezone | Timezone inside the containers |
 | `BOOT_START` | `1` | `1` = start pods at boot via systemd; `0` = plain `podman kube play` |
-| `SEAFILE_IMAGE` | `seafile-mc:11.0-latest` | Pinned to the 11.0 series (see [limitations](#19-limitations-and-what-was-tested)) |
+| `SEAFILE_IMAGE` | `seafile-mc:11.0-latest` | Pinned to the 11.0 series (see [limitations](#20-limitations)) |
 | `MARIADB_IMAGE` | `mariadb:11.4` | Database version |
 | `BAIKAL_IMAGE` / `JELLYFIN_IMAGE` | `ckulka/baikal:nginx` / `jellyfin:latest` | Other images |
 | Ports | see [section 7](#7-ports-what-to-update) | All customisable |
@@ -234,12 +235,12 @@ The script refuses to run if any two ports are the same, or a value is not a val
 
 | If you changed | You must also update |
 |---|---|
-| `HTTPS_PORT` (not 443) | Every Seafile and Jellyfin URL, bookmark and app now needs `:<port>`, e.g. `https://<host>:8443/`. Check the Seafile admin settings page shows the same URL (see [section 15](#15-renaming-the-tailnet-or-machine)). Update your firewall rule |
+| `HTTPS_PORT` (not 443) | Every Seafile and Jellyfin URL, bookmark and app now needs `:<port>`, e.g. `https://<host>:8443/`. Check the Seafile admin settings page shows the same URL (see [section 16](#16-renaming-the-tailnet-or-machine)). Update your firewall rule |
 | `HTTP_PORT` | Firewall rule. If it is not 80, nothing redirects plain `http://<host>/` any more |
 | `BAIKAL_HTTPS_PORT` | The CalDAV/CardDAV account URL on every phone and computer. Firewall rule |
 | `SEAFILE_PORT` / `BAIKAL_PORT` / `JELLYFIN_PORT` | Nothing outside the server: these are internal only |
 
-If you use the firewall from [section 12](#12-firewall-ufw), replace the old port with the new one in your `ufw` rule, and in the access policy from [section 13](#13-tailscale-access-policy) if you wrote one.
+If you use the firewall from [section 13](#13-firewall-ufw), replace the old port with the new one in your `ufw` rule, and in the access policy from [section 14](#14-tailscale-access-policy) if you wrote one.
 
 ### The manual way: edit the files yourself
 
@@ -283,15 +284,13 @@ sudo ./homeserver.sh <command>
 | `prereqs`     | Disk space check, then install packages                                                      |
 | `check-space` | Only check that the partitions are big enough                                                |
 | `tailscale`   | Install Tailscale and join the tailnet                                                       |
-| `pods`        | Render YAMLs, (re)start the three pods, update `seahub_settings.py`, set Jellyfin's Base URL |
+| `pods`        | Render YAMLs, (re)start the three pods, update `seahub_settings.py` |
 | `seahub`      | Re-apply the hostname in Seafile's `seahub_settings.py` and restart Seafile if it changed    |
-| `jellyfin`    | Re-apply Jellyfin's Base URL                                                                 |
 | `caddy`       | Regenerate the Caddyfile and reload Caddy                                                    |
 | `update`      | Pull newer images and restart the pods                                                       |
-| `ssh-harden`  | Disable SSH password login (needs a working key first, see [section 11](#11-ssh-keys-only))  |
 | `uninstall`   | Remove the pods and units (your data is kept)                                                |
 
-The script is for **setup**. It does not run diagnostics. Checking and troubleshooting are commands you run yourself in a terminal ([section 17](#17-checking-that-it-works-and-troubleshooting)). When something fails, the script's error message tells you which command to run.
+The script is for **setup**. It does not run diagnostics. Checking and troubleshooting are commands you run yourself in a terminal ([section 18](#18-checking-that-it-works-and-troubleshooting)). When something fails, the script's error message tells you which command to run.
 
 ### What the `seahub_settings.py` update does
 
@@ -437,7 +436,7 @@ Each pod's boot unit includes `RequiresMountsFor=` for its own folders, so syste
 
 Password logins over SSH are the most common way home servers get broken into. Switch to key-based login, then turn passwords off.
 
-**Order matters.** Set up and test the key **first**. The script refuses to disable passwords until it finds a public key for your user, but it cannot know the key works from your computer.
+**Order matters.** Set up and test the key **first**, and only turn password login off ([section 12](#12-ssh-key-hardening)) once key login works from your computer. If you disable passwords before a key works, you will be locked out and need physical access to the server.
 
 ### Step 1: create a key on your local computer
 
@@ -484,49 +483,33 @@ then `ssh homeserver` works.
 
 ### Step 4: turn password login off
 
-On the server, with the key login from step 3 confirmed:
-
-```bash
-sudo ./homeserver.sh ssh-harden
-```
-
-It checks that a public key exists for your user, asks you to type `YES`, writes `/etc/ssh/sshd_config.d/00-homeserver-ssh.conf` (`PasswordAuthentication no`, `KbdInteractiveAuthentication no`), validates the configuration with `sshd -t`, and reloads SSH.
-
-**Keep your current session open.** Open a **second** terminal and log in again with your key. Only close the first one when the second works.
-
-Check the result yourself:
-
-```bash
-sudo sshd -T | grep -E 'passwordauthentication|kbdinteractiveauthentication'
-```
-
-Both should say `no`. To try a password login and confirm it is refused:
-
-```bash
-ssh -o PubkeyAuthentication=no youruser@<server-address>
-```
-
-### Undoing it
-
-If you get locked out of SSH, use the machine's physical console (keyboard and monitor):
-
-```bash
-sudo rm /etc/ssh/sshd_config.d/00-homeserver-ssh.conf
-sudo systemctl reload ssh
-```
+Once key login works, follow [section 12](#12-ssh-key-hardening) to disable password logins and root login on the server.
 
 ---
 
 ## 12. SSH key hardening
 
-Ensure you have ssh keys set up first, if you lock yourself out from sshing you will need to have physical access to the server to make further changes.
+Ensure you have ssh keys set up first (steps 1 to 3 of [section 11](#11-ssh-keys-only)), if you lock yourself out from sshing you will need to have physical access to the server to make further changes.
 
 ### Configure the server
 Edit `/etc/ssh/sshd_config` and set:
 
 ```
-PubkeyAuthentication yesPasswordAuthentication noPermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
 ```
+
+`KbdInteractiveAuthentication no` matters because, with PAM enabled, keyboard-interactive login can still ask for a password even when `PasswordAuthentication` is `no`.
+
+**Watch for settings that override yours.** sshd uses the *first* value it finds for each setting, and Debian reads `/etc/ssh/sshd_config.d/*.conf` before the rest of `sshd_config`. A line such as `PasswordAuthentication yes` in a drop-in file, or earlier in `sshd_config`, wins over what you add. Look for them:
+
+```bash
+sudo grep -rniE 'PasswordAuthentication|KbdInteractiveAuthentication|PermitRootLogin|PubkeyAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+```
+
+Edit or remove any conflicting line you find.
 
 ### Test before closing your session
 
@@ -539,6 +522,28 @@ PubkeyAuthentication yesPasswordAuthentication noPermitRootLogin no
 sudo sshd -t && sudo systemctl restart ssh
 ```
 
+### Check the result
+
+```bash
+sudo sshd -T | grep -E 'passwordauthentication|kbdinteractiveauthentication|permitrootlogin'
+```
+
+All three should say `no`. To confirm passwords are refused, run this from your own computer:
+
+```bash
+ssh -o PubkeyAuthentication=no youruser@<server-address>
+```
+
+It should fail with `Permission denied (publickey)`.
+
+### If you get locked out
+
+Use the machine's physical console (keyboard and monitor), log in, set `PasswordAuthentication yes` again in `/etc/ssh/sshd_config` (and remove or fix any conflicting line), then:
+
+```bash
+sudo sshd -t && sudo systemctl restart ssh
+```
+
 ---
 
 ## 13. Firewall (ufw)
@@ -548,9 +553,9 @@ The firewall protects the machine's **network interfaces** (your LAN and, if it 
 | Layer | Controls | Where |
 |---|---|---|
 | **Firewall (this section)** | Which ports the machine accepts connections on, and from which interface | On the server |
-| **Tailscale access policy** ([section 13](#13-tailscale-access-policy)) | Which people and devices on your tailnet may reach which ports | Tailscale admin console |
+| **Tailscale access policy** ([section 14](#14-tailscale-access-policy)) | Which people and devices on your tailnet may reach which ports | Tailscale admin console |
 
-Use both. The firewall stops anything on your LAN or the internet reaching Caddy or SSH. The policy stops tailnet members you did not intend (a shared device, a family member's phone) reaching things they should not.
+Use both. The firewall stops anything on your LAN or the internet reaching Caddy or SSH. The policy stops tailnet members you did not intend (a shared device, a family member's phone) reaching things they should not. Tailscale's own walkthrough for locking down a server with ufw is at <https://tailscale.com/docs/how-to/secure-ubuntu-server-with-ufw>.
 
 ### Why the pods are already safe
 
@@ -807,7 +812,7 @@ Use `grants` **or** `acls`, not duplicate rules in both. If the editor reports a
 ### Step 4: save, and check it before relying on it
 
 1. Click **Save**. If a test fails, or the syntax is wrong, the editor refuses and tells you why. Nothing changes until it accepts.
-2. Keep your current SSH session open, and keep a way into the machine that does not use the tailnet (the physical console, or a LAN SSH rule if you chose Option B in section 12).
+2. Keep your current SSH session open, and keep a way into the machine that does not use the tailnet (the physical console, or a LAN SSH rule if you chose Option B in section 13).
 3. From **each** kind of device, check what you expect:
 
 ```bash
@@ -821,7 +826,7 @@ A blocked connection normally just **times out** rather than being refused.
 ### Making changes later
 
 - Add a person to `group:family` and save: they get access immediately. Remove them to take it away.
-- A new service on a new port needs that port added to the `ip` list, and to the ufw rule in section 12.
+- A new service on a new port needs that port added to the `ip` list, and to the ufw rule in section 13.
 - Do not tag your own laptop or phone. Only tag servers. Tagging a personal device changes who owns it.
 
 ### If you lock yourself out
@@ -832,7 +837,7 @@ A blocked connection normally just **times out** rather than being refused.
 
 ### Notes
 
-- The policy governs **tailnet traffic only**. It does nothing about connections that arrive over your LAN or the internet, which is the firewall's job (section 12).
+- The policy governs **tailnet traffic only**. It does nothing about connections that arrive over your LAN or the internet, which is the firewall's job (section 13).
 - Turn on **multi-factor authentication** for the account you use to log in to Tailscale. Whoever controls that account controls the policy.
 - Remove old or unrecognised machines from the **Machines** page now and then.
 
@@ -966,7 +971,7 @@ curl -I --resolve "$H:8444:127.0.0.1" "https://$H:8444/"                        
 | `502` from Caddy | The backend is not up. `sudo podman ps --pod`, then `journalctl -u hs-seafile -n 50 --no-pager` (Seafile can take minutes on first start) |
 | Seafile `400 Bad Request` | The hostname or port in `seahub_settings.py` does not match what you browse to. Run `sudo ./homeserver.sh seahub`. Look at `sudo tail -30 /srv/homeserver/seafile/shared/seafile/logs/seahub.log` and the admin **System Admin > Settings** page |
 | Seafile shows "mysql is not ready" | `sudo podman logs seafile-stack-mariadb --tail 40`. Usually a password mismatch with an existing database; compare `/etc/homeserver/secrets.env` with what the database was created with |
-| Jellyfin returns 404 at `/jellyfin/` | The Base URL is not set. `sudo ./homeserver.sh jellyfin`, or set **Dashboard > Networking > Base URL** to `/jellyfin` and restart |
+| Jellyfin returns 404 at `/jellyfin/` | The Base URL is not set. Open `http://127.0.0.1:8096` on the server, go to **Dashboard > Networking > Base URL**, set it to `/jellyfin` and save ([section 5](#5-first-run-setup-of-each-service)), then `sudo podman restart jellyfin-prod-jellyfin` |
 | Baikal setup wizard cannot save | The container user cannot write the host folders. `sudo podman exec baikal-prod-baikal id nginx`, then `chown -R` the two Baikal folders to that UID |
 | `tailscale up` seems to hang | It is waiting for you to approve the login URL it printed. Open it, or use `TS_AUTHKEY` |
 | Pod will not start: port in use | `sudo ss -ltnp \| grep -E ':(8081\|8082\|8096)\b'` shows what holds the port. Change it in `homeserver.conf` (section 7) |
@@ -991,9 +996,9 @@ journalctl -u hs-seafile -n 50 --no-pager
 
 ## 19. Security notes
 
-- **Tailnet only.** The pods bind to `127.0.0.1`, and access is through Caddy over your tailnet. Caddy itself listens on all interfaces, so turn on the firewall ([section 12](#12-firewall-ufw)) so only the Tailscale interface can reach it, and restrict who on the tailnet can reach the server with an access policy ([section 13](#13-tailscale-access-policy)).
+- **Tailnet only.** The pods bind to `127.0.0.1`, and access is through Caddy over your tailnet. Caddy itself listens on all interfaces, so turn on the firewall ([section 13](#13-firewall-ufw)) so only the Tailscale interface can reach it, and restrict who on the tailnet can reach the server with an access policy ([section 14](#14-tailscale-access-policy)).
 - **SSH:** use keys only ([section 11](#11-ssh-keys-only)).
-- **Harden SSH: **  to disallow using password to ssh and root over ssh ([section 12](#12-ssh-key-hardening))
+- **Harden SSH:** to disallow using password to ssh and root over ssh ([section 12](#12-ssh-key-hardening))
 - **Passwords are stored in plain text** in `/etc/homeserver/secrets.env` and in the rendered YAMLs, readable only by root. They also appear as environment variables to anyone who can run `sudo podman inspect`.
 - **Seafile's admin password** in `secrets.env` is only used for the first initialisation. Change it in the web UI afterwards.
 - **Rootful pods** run under root's Podman. A container escape would be more serious than with rootless pods, which is another reason to keep the images patched and the machine off the open internet.
@@ -1007,5 +1012,5 @@ journalctl -u hs-seafile -n 50 --no-pager
 - **Seafile is pinned to the 11.0 series.** The Seafile YAML uses the environment variable names of 11.x. Seafile 12 and 13 use different variable names, a different layout, and need Redis, so the template would need rewriting to move to them. Seafile upgrades are one-way, so go one major version at a time with a backup.
 - **MariaDB defaults to 11.4**, matching the setup this was derived from. Seafile's own documentation recommends 10.11 for some versions. Either works for a fresh install. Do not switch an existing database between them.
 - **Written for Debian 13.** Other releases may need package name changes.
-- **Jellyfin's Base URL edit** assumes Jellyfin creates `config/network.xml` with a `BaseUrl` element on first start. If it does not, the script tells you to set it in the dashboard instead.
+- **Jellyfin's Base URL is a manual step.** The script does not set it, so `https://<host>/jellyfin/` returns 404 until you set **Base URL** to `/jellyfin` in Jellyfin's dashboard ([section 5](#5-first-run-setup-of-each-service)).
 - **Non-default HTTPS port:** Seafile's image takes only a hostname at first initialisation; the script corrects the port afterwards by editing `seahub_settings.py`. This path is less exercised than the default 443 setup.
