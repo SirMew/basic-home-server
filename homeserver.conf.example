@@ -37,7 +37,7 @@ SEAFILE_ADMIN_EMAIL="admin@example.com"     # CHANGE THIS
 # Public ports served by Caddy on the tailnet:
 #HTTP_PORT=80                      # redirects to HTTPS
 #HTTPS_PORT=443                    # Seafile + Jellyfin. Not 443? URLs then need :PORT
-#BAIKAL_HTTPS_PORT=8444            # Baikal
+#BAIKAL_HTTPS_PORT=9445            # Baikal
 
 # --- Where things live -------------------------------------------------------
 #HS_DIR="/etc/homeserver"          # generated YAMLs, secrets, state (root only)

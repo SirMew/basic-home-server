@@ -42,25 +42,25 @@ One script that sets up a home server where:
 ```mermaid
 flowchart LR
     C["Your devices<br/>(on the tailnet)"] -->|"HTTPS"| T["Tailscale<br/>(host)"]
-    T --> CD["Caddy (host)<br/>:443 and :8444<br/>Tailscale certificates"]
+    T --> CD["Caddy (host)<br/>:443 and :9445<br/>Tailscale certificates"]
     CD -->|"/ -> 127.0.0.1:8082"| S["Pod: seafile-stack<br/>MariaDB + Seafile"]
     CD -->|"/jellyfin -> 127.0.0.1:8096"| J["Pod: jellyfin-prod<br/>Jellyfin"]
-    CD -->|":8444 -> 127.0.0.1:8081"| B["Pod: baikal-prod<br/>Baikal"]
+    CD -->|":9445 -> 127.0.0.1:8081"| B["Pod: baikal-prod<br/>Baikal"]
 ```
 
 | Piece | Runs | Listens on (default) | Reached at |
 |---|---|---|---|
 | Tailscale | host | tailnet | your `*.ts.net` name |
-| Caddy | host | `:80`, `:443`, `:8444` | public entry point (tailnet) |
+| Caddy | host | `:80`, `:443`, `:9445` | public entry point (tailnet) |
 | Seafile + MariaDB | pod `seafile-stack` | `127.0.0.1:8082` | `https://<host>/` |
 | Jellyfin | pod `jellyfin-prod` | `127.0.0.1:8096` | `https://<host>/jellyfin/` |
-| Baikal | pod `baikal-prod` | `127.0.0.1:8081` | `https://<host>:8444/` |
+| Baikal | pod `baikal-prod` | `127.0.0.1:8081` | `https://<host>:9445/` |
 
 Design choices worth knowing:
 
 - **Rootful pods.** The pods run under **root's** Podman (the script runs as root and installs systemd units for them). That means every `podman` command needs `sudo`. A plain `podman ps` as your own user shows nothing, because your user has a separate, empty Podman. See [section 9](#9-managing-the-pods-by-hand-rootful).
 - **The pods only listen on `127.0.0.1`.** Nothing is exposed except through Caddy.
-- **Seafile owns the root path**, so Baikal gets its **own HTTPS port (8444)** on the same hostname, and Jellyfin lives under `/jellyfin`. This avoids the root-path conflict between Seafile and Baikal. Baikal's admin UI and `dav.php` use root-relative links and break under a subpath.
+- **Seafile owns the root path**, so Baikal gets its **own HTTPS port (9445)** on the same hostname, and Jellyfin lives under `/jellyfin`. This avoids the root-path conflict between Seafile and Baikal. Baikal's admin UI and `dav.php` use root-relative links and break under a subpath.
 - **Jellyfin's "Base URL" must be set to `/jellyfin` by hand**, once, in its dashboard ([section 5](#5-first-run-setup-of-each-service)). Without that, Jellyfin does not work under a subpath, and `https://<host>/jellyfin/` returns 404.
 - **Pods start at boot** through systemd (Podman Quadlet), and each unit waits for the disks holding its data to be mounted.
 
@@ -145,8 +145,8 @@ Ensure that you restart the server so that tailscale and caddy services run up p
 |---|---|
 | Seafile | `https://<host>/` |
 | Jellyfin | `https://<host>/jellyfin/` |
-| Baikal admin | `https://<host>:8444/admin/` |
-| CalDAV / CardDAV | `https://<host>:8444/dav.php` |
+| Baikal admin | `https://<host>:9445/admin/` |
+| CalDAV / CardDAV | `https://<host>:9445/dav.php` |
 
 `<host>` is your machine's full Tailscale name, for example `myserver.tail1234.ts.net`. Open these from any device connected to your tailnet. If you change `HTTPS_PORT` from 443, add `:<port>` to the Seafile and Jellyfin URLs.
 
@@ -180,7 +180,7 @@ Files and folders created:
 
 **Jellyfin.** Open `http://127.0.0.1:<PORT>` (by default `http://127.0.0.1:8096`) and complete the setup wizard. This only works in a browser on the server itself. From another machine, first run `ssh -L 8096:127.0.0.1:8096 youruser@<server-address>` (use your own port if you changed `JELLYFIN_PORT`) and then open `http://localhost:8096`. When adding libraries, use the paths **`/movies`** and **`/shows`** (they map to `/srv/media/movies` and `/srv/media/shows` on the host). Once logged in, go to Dashboard and then select Networking under Advanced. Set **Base URL** to `/jellyfin`.  Use `sudo podman restart jellyfin-prod-jellyfin` to restart the pod and then attempt logging in at `https://<host>/jellyfin/`
 
-**Baikal.** Open `https://<host>:8444/admin/`, run the setup wizard (choose an admin password and SQLite for the simplest setup), then create a user and a calendar or address book. Point CalDAV/CardDAV clients at `https://<host>:8444/dav.php`.
+**Baikal.** Open `https://<host>:9445/admin/`, run the setup wizard (choose an admin password and SQLite for the simplest setup), then create a user and a calendar or address book. Point CalDAV/CardDAV clients at `https://<host>:9445/dav.php`.
 
 ---
 
@@ -220,7 +220,7 @@ Defaults are chosen so that URLs stay clean and nothing collides with common ser
 |---|---|---|---|
 | `HTTP_PORT` | `80` | Caddy redirects plain HTTP to HTTPS | tailnet / LAN |
 | `HTTPS_PORT` | `443` | Caddy: Seafile at `/`, Jellyfin at `/jellyfin` | tailnet / LAN |
-| `BAIKAL_HTTPS_PORT` | `8444` | Caddy: Baikal | tailnet / LAN |
+| `BAIKAL_HTTPS_PORT` | `9445` | Caddy: Baikal | tailnet / LAN |
 | `SEAFILE_PORT` | `8082` | Seafile backend | this machine only (`127.0.0.1`) |
 | `BAIKAL_PORT` | `8081` | Baikal backend | this machine only |
 | `JELLYFIN_PORT` | `8096` | Jellyfin backend (its own default) | this machine only |
@@ -229,8 +229,8 @@ The script refuses to run if any two ports are the same, or a value is not a val
 
 ### The easy way: change the config and re-run
 
-1. Edit the port in `homeserver.conf` (`vim homeserver.conf`).
-2. Run `sudo ./homeserver.sh install` (safe to re-run). This re-renders the YAMLs, restarts the pods, rewrites `seahub_settings.py` and regenerates the Caddyfile.
+1. Edit the port in `homeserver.conf` (`vim homeserver.conf`). It must be named exactly `homeserver.conf` and sit in the **same folder as `homeserver.sh`**. The script never reads `homeserver.conf.example`.
+2. Run `sudo ./homeserver.sh install` (safe to re-run). This re-renders the YAMLs, restarts the pods, rewrites `seahub_settings.py` and regenerates the Caddyfile. At the start it prints which config file it loaded and the ports it will use. Check that line: if it says no config file was found, your edit was not picked up.
 3. Then do the parts the script cannot do for you:
 
 | If you changed | You must also update |
@@ -241,6 +241,39 @@ The script refuses to run if any two ports are the same, or a value is not a val
 | `SEAFILE_PORT` / `BAIKAL_PORT` / `JELLYFIN_PORT` | Nothing outside the server: these are internal only |
 
 If you use the firewall from [section 13](#13-firewall-ufw), replace the old port with the new one in your `ufw` rule, and in the access policy from [section 14](#14-tailscale-access-policy) if you wrote one.
+
+**Which command applies a port change.** Pods and Caddy are configured by separate steps, so a port that appears in both needs both:
+
+| Command | Re-reads `homeserver.conf` and rewrites | Does not touch |
+|---|---|---|
+| `install` | the pod YAMLs, the pods, `seahub_settings.py` and the Caddyfile | |
+| `pods` | the pod YAMLs and the pods, and `seahub_settings.py` | the Caddyfile |
+| `caddy` | the Caddyfile | the pods |
+| `update` | the pod YAMLs and the pods (after pulling images) | the Caddyfile |
+
+For example, running only `pods` after changing `SEAFILE_PORT` leaves Caddy pointing at the old port and gives a `502`. Use `install` unless you know you only need one part.
+
+### Check that the change took effect (run these yourself)
+
+```bash
+# 1. The pod definitions Podman will run (hostPort is the port on this machine)
+sudo grep -n hostPort /etc/homeserver/pods/*.yaml
+
+# 2. What Caddy listens on and where it forwards
+grep -nE '^:|^[a-z0-9.-]+\.ts\.net|reverse_proxy' /etc/caddy/Caddyfile
+
+# 3. What is actually listening right now
+sudo ss -tlnp
+```
+
+Compare each with the ports in `homeserver.conf`. They show where a change stopped:
+
+| Result | Meaning |
+|---|---|
+| The YAMLs and the Caddyfile still show old ports | The new value never reached the script. Wrong file name or folder, a commented-out line (`#SEAFILE_PORT=...`), or you edited a different copy of the folder |
+| The YAMLs show new ports but `ss` still shows the old ones | The pods were not restarted. Run `sudo systemctl restart hs-seafile hs-jellyfin hs-baikal` |
+| The Caddyfile still shows old ports but the YAMLs are new | You ran `pods` or `update`, not `install` or `caddy`. Run `sudo ./homeserver.sh caddy` |
+| Everything matches but a URL fails | Firewall or access policy still has the old port ([section 13](#13-firewall-ufw), [section 14](#14-tailscale-access-policy)), or the client still uses the old URL |
 
 ### The manual way: edit the files yourself
 
@@ -287,10 +320,35 @@ sudo ./homeserver.sh <command>
 | `pods`        | Render YAMLs, (re)start the three pods, update `seahub_settings.py` |
 | `seahub`      | Re-apply the hostname in Seafile's `seahub_settings.py` and restart Seafile if it changed    |
 | `caddy`       | Regenerate the Caddyfile and reload Caddy                                                    |
-| `update`      | Pull newer images and restart the pods                                                       |
-| `uninstall`   | Remove the pods and units (your data is kept)                                                |
+| `update`      | Pull newer images, re-render the pod YAMLs from `homeserver.conf`, and restart the pods      |
+| `uninstall`   | Remove the pods and units, stop Caddy and remove its Caddyfile (a backup is kept; data is kept) |
 
 The script is for **setup**. It does not run diagnostics. Checking and troubleshooting are commands you run yourself in a terminal ([section 18](#18-checking-that-it-works-and-troubleshooting)). When something fails, the script's error message tells you which command to run.
+
+### What `uninstall` does with Caddy
+
+`uninstall` removes the three pods, their start-at-boot units and the certificate renewal timer. It then deals with Caddy:
+
+1. It **backs up** `/etc/caddy/Caddyfile` into **the directory you ran the script from**, as `Caddyfile.backup-<date>-<time>` (owned by you, not root).
+2. It **stops and disables** Caddy (`systemctl disable --now caddy`).
+3. It **removes** `/etc/caddy/Caddyfile`.
+
+Safeguards:
+
+- It only does this if the Caddyfile was **generated by this script** (its first line says `# Managed by homeserver.sh`). A Caddyfile you wrote yourself, or that serves other sites, is left alone with a warning.
+- If it cannot write the backup (for example, you ran it from a folder you cannot write to), it leaves Caddy and the Caddyfile untouched and tells you. Run it again from a writable folder.
+- Older `Caddyfile.bak.*` backups in `/etc/caddy/` are not touched.
+
+Left in place: Tailscale, your data in `/srv/homeserver`, and `/etc/homeserver` (including `secrets.env`). Keep `secrets.env` unless you are also deleting the data: the existing database was created with those passwords.
+
+**Coming back later:** `sudo ./homeserver.sh install` re-enables Caddy and regenerates the Caddyfile from `homeserver.conf`, so you do not need the backup. You also do not need to uninstall just to change a port ([section 7](#7-ports-what-to-update)).
+
+**To keep Caddy running anyway** (for example for other sites), restore the file and start it again:
+
+```bash
+sudo cp Caddyfile.backup-<date>-<time> /etc/caddy/Caddyfile
+sudo systemctl enable --now caddy
+```
 
 ### What the `seahub_settings.py` update does
 
@@ -559,7 +617,7 @@ Use both. The firewall stops anything on your LAN or the internet reaching Caddy
 
 ### Why the pods are already safe
 
-The pod ports (8081, 8082, 8096) are bound to `127.0.0.1` in the YAML templates, so they are not reachable from the network at all. Only **Caddy** (80, 443, 8444) and **SSH** (22) listen publicly, and those are the only ports the firewall has to allow. Always keep `hostIP: 127.0.0.1` on any pod port you add later: a port published without it can be reachable from outside regardless of `ufw` rules, because container networking inserts its own firewall rules.
+The pod ports (8081, 8082, 8096) are bound to `127.0.0.1` in the YAML templates, so they are not reachable from the network at all. Only **Caddy** (80, 443, 9445) and **SSH** (22) listen publicly, and those are the only ports the firewall has to allow. Always keep `hostIP: 127.0.0.1` on any pod port you add later: a port published without it can be reachable from outside regardless of `ufw` rules, because container networking inserts its own firewall rules.
 
 ### Step 1: install ufw
 
@@ -604,7 +662,7 @@ sudo ufw default deny incoming
 sudo ufw default allow outgoing
 
 # Caddy: web services, tailnet only
-sudo ufw allow in on tailscale0 to any port 80,443,8444 proto tcp
+sudo ufw allow in on tailscale0 to any port 80,443,9445 proto tcp
 
 # Tailscale direct connections (optional: improves speed; it still works without it)
 sudo ufw allow 41641/udp
@@ -702,7 +760,7 @@ You will tag the server, then write rules in terms of that tag, so access follow
 
 | Who | Allowed to reach the server on |
 |---|---|
-| Family (`group:family`) | 80, 443, 8444 (Seafile, Jellyfin, Baikal) |
+| Family (`group:family`) | 80, 443, 9445 (Seafile, Jellyfin, Baikal) |
 | You (`group:admin`) | the same, plus SSH (22) |
 | Everyone | their own devices, as before |
 | Anyone else, and any other device | nothing |
@@ -746,7 +804,7 @@ Replace the `grants` (or `acls`) in the file with the following. Change the emai
     {
       "src": ["group:family", "group:admin"],
       "dst": ["tag:server"],
-      "ip":  ["tcp:80", "tcp:443", "tcp:8444"],
+      "ip":  ["tcp:80", "tcp:443", "tcp:9445"],
     },
 
     // SSH: admin only
@@ -772,7 +830,7 @@ Replace the `grants` (or `acls`) in the file with the following. Change the emai
     },
     {
       "src": "partner@example.com",
-      "accept": ["tag:server:443", "tag:server:8444"],
+      "accept": ["tag:server:443", "tag:server:9445"],
       "deny":   ["tag:server:22"],
     },
   ],
@@ -792,7 +850,7 @@ If you prefer `acls`, or the editor asks for it, this is equivalent:
   {
     "action": "accept",
     "src":    ["group:family", "group:admin"],
-    "dst":    ["tag:server:80,443,8444"],
+    "dst":    ["tag:server:80,443,9445"],
   },
   {
     "action": "accept",
@@ -884,7 +942,7 @@ If Seafile still answers **400 Bad Request** afterwards, the old name may be sto
 sudo ./homeserver.sh update
 ```
 
-This pulls the configured image tags and restarts the pods. Seafile is pinned to a series (`11.0-latest`), so you only get patch releases within it. Jellyfin and Baikal track their moving tags. **Back up before updating.** Keep the host patched too: `sudo apt update && sudo apt upgrade`.
+This pulls the configured image tags, re-renders the pod YAMLs from `homeserver.conf`, and restarts the pods. It does not rewrite the Caddyfile. Seafile is pinned to a series (`11.0-latest`), so you only get patch releases within it. Jellyfin and Baikal track their moving tags. **Back up before updating.** Keep the host patched too: `sudo apt update && sudo apt upgrade`.
 
 ### Backing up
 
@@ -958,7 +1016,7 @@ H=$(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//'); echo "$H"
 
 curl -I --resolve "$H:443:127.0.0.1"  "https://$H/"                                # Seafile
 curl -I --resolve "$H:443:127.0.0.1"  "https://$H/jellyfin/System/Info/Public"     # Jellyfin
-curl -I --resolve "$H:8444:127.0.0.1" "https://$H:8444/"                           # Baikal
+curl -I --resolve "$H:9445:127.0.0.1" "https://$H:9445/"                           # Baikal
 ```
 
 `000` means a TLS or connection failure. `400` means a hostname mismatch.
@@ -971,6 +1029,7 @@ curl -I --resolve "$H:8444:127.0.0.1" "https://$H:8444/"                        
 | `502` from Caddy | The backend is not up. `sudo podman ps --pod`, then `journalctl -u hs-seafile -n 50 --no-pager` (Seafile can take minutes on first start) |
 | Seafile `400 Bad Request` | The hostname or port in `seahub_settings.py` does not match what you browse to. Run `sudo ./homeserver.sh seahub`. Look at `sudo tail -30 /srv/homeserver/seafile/shared/seafile/logs/seahub.log` and the admin **System Admin > Settings** page |
 | Seafile shows "mysql is not ready" | `sudo podman logs seafile-stack-mariadb --tail 40`. Usually a password mismatch with an existing database; compare `/etc/homeserver/secrets.env` with what the database was created with |
+| I changed a port in `homeserver.conf` but nothing changed | The script prints which config file it loaded when it starts. If it says none was found, the file is not named `homeserver.conf` or is not next to `homeserver.sh`. Otherwise run the three checks in [section 7](#7-ports-what-to-update) to see where the change stopped. Use `install`, not `pods`, `caddy` or `update` alone |
 | Jellyfin returns 404 at `/jellyfin/` | The Base URL is not set. Open `http://127.0.0.1:8096` on the server, go to **Dashboard > Networking > Base URL**, set it to `/jellyfin` and save ([section 5](#5-first-run-setup-of-each-service)), then `sudo podman restart jellyfin-prod-jellyfin` |
 | Baikal setup wizard cannot save | The container user cannot write the host folders. `sudo podman exec baikal-prod-baikal id nginx`, then `chown -R` the two Baikal folders to that UID |
 | `tailscale up` seems to hang | It is waiting for you to approve the login URL it printed. Open it, or use `TS_AUTHKEY` |
